@@ -6,3 +6,4 @@ stop_times.txt
 .venv/
 __pycache__/
 *.csv
+.DS_Store
