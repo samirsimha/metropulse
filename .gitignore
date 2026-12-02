@@ -7,3 +7,4 @@ stop_times.txt
 __pycache__/
 *.csv
 .DS_Store
+CLAUDE.md
