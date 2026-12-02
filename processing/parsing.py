@@ -62,6 +62,8 @@ while current <= last_finished_date:
         columns = ['snapshot_time', 'trip_id', 'route_id', 'stop_sequence', 'stop_id',
                             'predicted', 'scheduled', 'delay_s', 'lead_time_s', 'service_date'] 
         service_date_files = files_by_date[current - timedelta(days=1)] + files_by_date[current] + files_by_date[current + timedelta(days=1)]
+        # creating dictionary to save the last predicted time of arrival for each trip_id, stop_sequence pair
+        last_predicted = defaultdict(int)
         for file in service_date_files:
             feed = gtfs_realtime_pb2.FeedMessage()
             prediction = {}
@@ -126,7 +128,9 @@ while current <= last_finished_date:
                     service_date = datetime.fromtimestamp(best_midnight, tz).date()
                     
                     scheduled = int(best_midnight + schedule[key][0])
-                    if service_date == current:
+                    # only add row to by_date if the row's bus trip (key) corresponds to the same service date as current and the predicted time has changed for (trip_id, stop_sequence)
+                    if service_date == current and last_predicted[key] != predicted:
+                        last_predicted[key] = predicted
                         by_date[service_date].append([snapshot_time, key[0], route_id, key[1], stop_id,
                                         predicted, scheduled,
                                         predicted - scheduled,
