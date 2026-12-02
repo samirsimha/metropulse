@@ -40,7 +40,7 @@ else:
     last_finished_date = (six_am - timedelta(days=2)).date()
 current = date(2026, 10, 5)
 files = glob.glob('data_collection/data/raw/trips/*.pb')
-
+files.sort()
 # creating dictionary that maps dates to a list of files that correspond to that service date
 files_by_date = defaultdict(list)
 for file in files:
@@ -61,7 +61,7 @@ while current <= last_finished_date:
 
         columns = ['snapshot_time', 'trip_id', 'route_id', 'stop_sequence', 'stop_id',
                             'predicted', 'scheduled', 'delay_s', 'lead_time_s', 'service_date'] 
-        service_date_files = files_by_date[current] + files_by_date[current + timedelta(days=1)]
+        service_date_files = files_by_date[current - timedelta(days=1)] + files_by_date[current] + files_by_date[current + timedelta(days=1)]
         for file in service_date_files:
             feed = gtfs_realtime_pb2.FeedMessage()
             prediction = {}
