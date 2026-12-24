@@ -7,6 +7,8 @@ from collections import defaultdict
 import os
 import pandas as pd
 import csv, glob
+import pyarrow as pa
+import pyarrow.parquet as pq
 tz = ZoneInfo("America/Chicago")
 
 """
@@ -43,6 +45,7 @@ files = glob.glob('data_collection/data/raw/trips/*.pb')
 files.sort()
 # creating dictionary that maps dates to a list of files that correspond to that service date
 files_by_date = defaultdict(list)
+
 for file in files:
     filename = os.path.basename(file)
     timestamp = int(filename.removesuffix(".pb"))
@@ -56,8 +59,10 @@ while current <= last_finished_date:
         current += timedelta(days=1)
         continue
     else:
-        by_date = defaultdict(list)
+        rows = []
         skipped = 0
+        writer = None
+        rows_written = 0
 
         columns = ['snapshot_time', 'trip_id', 'route_id', 'stop_sequence', 'stop_id',
                             'predicted', 'scheduled', 'delay_s', 'lead_time_s', 'service_date'] 
@@ -131,15 +136,35 @@ while current <= last_finished_date:
                     # only add row to by_date if the row's bus trip (key) corresponds to the same service date as current and the predicted time has changed for (trip_id, stop_sequence)
                     if service_date == current and last_predicted[key] != predicted:
                         last_predicted[key] = predicted
-                        by_date[service_date].append([snapshot_time, key[0], route_id, key[1], stop_id,
+                        rows.append([snapshot_time, key[0], route_id, key[1], stop_id,
                                         predicted, scheduled,
                                         predicted - scheduled,
                                         predicted - snapshot_time, service_date])
-        # empty day check -- if there are no rows for a service date, dont write the parquet files so that they do not get skipped if pb files show up later
-        if len(by_date[current]) != 0:
-            pd.DataFrame(by_date[current], columns=columns).to_parquet(f"data_collection/data/processed/delays_{current}.parquet", index=False)
-            print(f"wrote delays_{current}.parquet: {len(by_date[current])} rows")
-            print(f"done: processed {len(service_date_files) - skipped} of {len(service_date_files)} files, skipped {skipped}")
-        else:
+
+            # dump if buffer greater than 100k rows
+            if len(rows) > 25000:
+                table = pa.Table.from_pandas(pd.DataFrame(rows, columns=columns), preserve_index=False)
+
+                # if first chunk of the running buffer
+                if writer is None:
+                    writer = pq.ParquetWriter(f"data_collection/data/processed/delays_{current}.parquet.tmp", table.schema)
+                writer.write_table(table)  
+                rows_written += table.num_rows
+                rows = []
+
+        # final write
+        if writer is None and not rows:
             print(f"no rows for {current}, not writing")
+        else:
+            if len(rows) > 0:
+                table = pa.Table.from_pandas(pd.DataFrame(rows, columns=columns), preserve_index=False)
+                if writer is None:
+                    writer = pq.ParquetWriter(f"data_collection/data/processed/delays_{current}.parquet.tmp", table.schema)
+                writer.write_table(table) 
+                rows_written += table.num_rows
+            writer.close()
+            # close writer and replace tmp file with filepath
+            os.replace(f"data_collection/data/processed/delays_{current}.parquet.tmp", f"data_collection/data/processed/delays_{current}.parquet")
+            print(f"wrote delays_{current}.parquet: {rows_written:,} rows from {len(service_date_files) - skipped} of {len(service_date_files)} files ({skipped} skipped)")
+            rows = []
         current += timedelta(days=1)
